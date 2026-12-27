@@ -461,6 +461,41 @@ public function fields()
 	if(count($res)>0)$res = $res[0];
 	return $res;
 }
+
+		/**
+		*@function: JSON = alle Zeilen der letzten Abfrage als EIN Wert, ein JSON-Text
+		*@return: Liste von Objekten, je Spalte ein Schluessel (ohne Tabellenpraefix)
+		*
+		*	Gegenstueck zu SPARQL.json (2026-12-26): ueber <result> kommt eine
+		*	Ergebnismenge nur benannt an ("Objekt vor Wert"), ein JSON-Text als Wert.
+		*	So gibt eine DBO-Abfrage in einem Dokument ihre Zeilen ueber __call zurueck.
+		*	Der Zeiger steht danach wieder auf der ersten Zeile. Ohne Ergebnismenge "[]".
+		*/
+public function json()
+{
+	if(!is_object($this->rst)) return '[]';
+
+	$felder = $this->fields();
+	$aus = array();
+
+	if($this->rst->first_ds())
+		do
+		{
+			$zeile = array();
+			foreach($felder as $f)
+			{
+				$punkt = strrpos($f, '.');
+				$zeile[($punkt === false) ? $f : substr($f, $punkt + 1)] = $this->rst->value($f);
+			}
+			$aus[] = $zeile;
+			$this->rst->next_ds();
+		}
+		while(!$this->rst->EOF());
+
+	$this->rst->first_ds();
+
+	return json_encode($aus, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+}
 		/** 
 		*@parameter: tag_name = name for column in plug in
 		*@parameter: field_name = fieldname in db

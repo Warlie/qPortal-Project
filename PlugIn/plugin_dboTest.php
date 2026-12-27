@@ -24,6 +24,24 @@ class DboEmptyRst
     public function first_ds() { return false; }
 }
 
+/** Eine Ergebnismenge mit Zeilen, so weit DBO::json() sie liest (2026-12-26). */
+class DboRowsRst
+{
+    private int $pos = 0;
+    public function __construct(private array $felder, private array $zeilen) {}
+    public function db_field_list() { return [$this->felder, []]; }
+    public function first_ds() { $this->pos = 0; return count($this->zeilen) > 0; }
+    public function next_ds() { $this->pos++; }
+    public function EOF() { return $this->pos >= count($this->zeilen); }
+    public function value($f) { return $this->zeilen[$this->pos][$f] ?? null; }
+}
+
+class DboRowsDb extends DboSqlCatcher
+{
+    public function __construct(private $rst) {}
+    public function get_rst($sql) { $this->sql = $sql; return $this->rst; }
+}
+
 /**
  * setWhereRST: die Werte einer Menge als ODER-Liste. Eine leere Menge heisst "trifft nichts".
  *
@@ -73,5 +91,30 @@ class plugin_dboTest extends TestCase
         $dbo->setWhereRST('t.unit', '=', $rst, 'id');
         $dbo->execute();
         $this->assertSame("SELECT * FROM t WHERE t.a = 'x' AND 1 = 0;", $db->sql);
+    }
+    /** DBO.json: alle Zeilen als ein JSON-Text, Spaltennamen ohne Tabellenpraefix */
+    public function testJsonGivesAllRowsWithoutTablePrefix(): void
+    {
+        $rst = new DboRowsRst(['t.id', 't.uri'], [
+            ['t.id' => '1', 't.uri' => 'http://a#x'],
+            ['t.id' => '2', 't.uri' => '@bogen'],
+        ]);
+        $db = new DboRowsDb($rst);
+        $dbo = new DBO($db);
+        $dbo->setStatement('SELECT t.id, t.uri FROM t');
+        $dbo->execute();
+        $this->assertSame('[{"id":"1","uri":"http://a#x"},{"id":"2","uri":"@bogen"}]', $dbo->json());
+        $this->assertTrue($rst->first_ds() && $rst->value('t.id') === '1');
+    }
+
+    public function testJsonEmptyAndWithoutResult(): void
+    {
+        $leer = new DboSqlCatcher();
+        $this->assertSame('[]', (new DBO($leer))->json());
+        $db = new DboRowsDb(new DboRowsRst(['t.id'], []));
+        $dbo = new DBO($db);
+        $dbo->setStatement('SELECT t.id FROM t');
+        $dbo->execute();
+        $this->assertSame('[]', $dbo->json());
     }
 }
