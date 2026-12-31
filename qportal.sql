@@ -173,3 +173,16 @@ CREATE TABLE IF NOT EXISTS tbl_document_sem (
   PRIMARY KEY (ID),
   KEY source_id (source_id)
 );
+
+-- Einschraenkungen je Namensraum (tbl_surface_doc_overview.id). Ohne Zeile ist das Lesen
+-- frei und das Aendern verlangt Stufe 10. Mehrere Zeilen sind Alternativen; leerer Sektor =
+-- jeder. Legt sich auch SELBST an: mod_lib.php, qp_namespace_allowed().
+CREATE TABLE IF NOT EXISTS tbl_surface_doc_access (
+  id INT NOT NULL AUTO_INCREMENT,
+  int_doc_id INT NOT NULL,
+  int_read_level INT NOT NULL DEFAULT 0,
+  int_write_level INT NOT NULL DEFAULT 10,
+  txt_sector VARCHAR(100) NOT NULL DEFAULT '',
+  PRIMARY KEY (id),
+  UNIQUE KEY doc_sector (int_doc_id, txt_sector)
+);

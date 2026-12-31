@@ -69,7 +69,9 @@ Options -Indexes
 # ⚠ .json ist mit gesperrt (composer.json). Soll die Seite spaeter eine
 # oeffentliche JSON-Schnittstelle als DATEI anbieten, muss sie hier heraus —
 # ueber index.php ausgelieferte Antworten sind davon nicht betroffen.
-<FilesMatch "(?i)\.(ini|sql|log|md|json|lock|dist|bak|old|orig|save|swp|sqlite3?|pedl)$">
+# owl/rdf (2026-12-31): Ontologien liefert nur index.php aus (modus=ONTOLOGY), dort gilt
+# tbl_surface_doc_access. Direkt abgerufen gingen sie an dieser Pruefung vorbei.
+<FilesMatch "(?i)\.(ini|sql|log|md|json|lock|dist|bak|old|orig|save|swp|sqlite3?|pedl|owl|rdf)$">
 	Require all denied
 </FilesMatch>
 

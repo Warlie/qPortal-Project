@@ -793,6 +793,72 @@ $xml = $system->getXMLObj();
 
 
 /**
+* DARF DER AUFRUFER DIESEN NAMENSRAUM LESEN / AENDERN? (STW 2026-12-31)
+*
+* Namensraeume stehen global zur Verfuegung. Eingeschraenkt ist nur, wozu es in
+* tbl_surface_doc_access eine Zeile gibt - ohne Zeile ist das Lesen frei. Das AENDERN
+* ist ohne Zeile nicht frei, sondern verlangt Stufe 10 (wie __save_back).
+*
+* Mehrere Zeilen je Dokument sind Alternativen, EINE passende genuegt: "Sektor alpha ab
+* Stufe 10, Sektor beta ab Stufe 6" sind zwei Zeilen. Leerer Sektor = jeder Sektor.
+*
+* Die Regel steht in der Datenbank und nicht am owl:Ontology: wer das Dokument aendern
+* darf, verschoebe sonst seine eigene Grenze.
+*
+* @param $doc_id : tbl_surface_doc_overview.id
+* @param $write : false = lesen, true = aendern
+*/
+function qp_namespace_allowed(&$system, $doc_id, $write = false)
+{
+	global $logger_class;
+
+	$db = $system->getSQLObj();
+	$level = $system->clearance();
+
+	$db->SQL('CREATE TABLE IF NOT EXISTS tbl_surface_doc_access ('
+		. ' id INT NOT NULL AUTO_INCREMENT,'
+		. ' int_doc_id INT NOT NULL,'
+		. ' int_read_level INT NOT NULL DEFAULT 0,'
+		. ' int_write_level INT NOT NULL DEFAULT 10,'
+		. ' txt_sector VARCHAR(100) NOT NULL DEFAULT \'\','
+		. ' PRIMARY KEY (id),'
+		. ' UNIQUE KEY doc_sector (int_doc_id, txt_sector) )');
+
+	$rst = $db->get_rst('SELECT * FROM tbl_surface_doc_access WHERE int_doc_id = ' . intval($doc_id) . ';');
+
+	// eine gescheiterte Abfrage sieht aus wie "keine Zeile" - und das hiesse frei
+	if($db->errno() <> 0)
+	{
+		$logger_class->setAssert('Namensraum ' . intval($doc_id) . ': Zugriffstabelle nicht lesbar, abgewiesen', 0);
+		return false;
+	}
+
+	$allowed = false;
+
+	if(!$rst->first_ds())
+		$allowed = !$write || $level >= 10;
+	else
+	{
+		$sectors = array_map('trim', explode(';', $system->sectors()));
+
+		for(; !$rst->EOF() && !$allowed; $rst->next_ds())
+		{
+			$sector = trim((string) $rst->value('tbl_surface_doc_access.txt_sector'));
+			$need = intval($rst->value('tbl_surface_doc_access.' . ($write ? 'int_write_level' : 'int_read_level')));
+
+			$allowed = ($sector === '' || in_array($sector, $sectors, true)) && $level >= $need;
+		}
+	}
+
+	// nach aussen sieht eine Absage aus wie "gibt es nicht", nur das Log weiss es
+	if(!$allowed)
+		$logger_class->setAssert('Namensraum ' . intval($doc_id) . ($write ? ' aendern' : ' lesen')
+			. ' abgewiesen: Aufrufer hat Stufe ' . $level, 0);
+
+	return $allowed;
+}
+
+/**
 * service_call_ontology
 * ----------------------------------------------------
 * @param engine : Object to generate
@@ -813,7 +879,7 @@ $rst = $db->get_rst($query);
 
 $rst->first_ds();
 
-if($rst->rst_num() > 0)
+if($rst->rst_num() > 0 && qp_namespace_allowed($system, $rst->value('tbl_surface_doc_overview.id')))
 {
 
 	if(is_file( $rst->value('tbl_surface_doc_overview.txt_doc_URL')))
@@ -1202,55 +1268,30 @@ function service_create_node_ontology( &$system , $content )
 $db = $system->getSQLObj();
 $xml = $system->getXMLObj();
 
-$csv = new xml_ns();
+$csv = new xml_semantic();
 $csv->load_Stream($content,0,"CSV");
 
-$input = array(9);
-$uri = array();
-$uri[] = 'http://www.csv.de/csv#command';
-$uri[] = 'http://www.csv.de/csv#id';
-$uri[] = 'http://www.csv.de/csv#ns';
-$uri[] = 'http://www.csv.de/csv#URI';
-$uri[] = 'http://www.csv.de/csv#goto';
-$uri[] = 'http://www.csv.de/csv#attib';
-$uri[] = 'http://www.csv.de/csv#stamp';
-$uri[] = 'http://www.csv.de/csv#newstamp';
-$uri[] = 'http://www.csv.de/csv#success';
-$res;
-$point = array(10);
-$point[0] = 0;
-
-$list_of_subnodes = array();
+// der CSV_handle liefert je Zelle ein <COLUMN NAME="command">; $input[Spalte][Zeile]
+$names = array('command','id','ns','URI','goto','attib','stamp','newstamp','success');
+$input = array_fill(0, count($names), array());
+$list_of_root_nodes = array();
 $catched = array();
 
-for($i = 0;$i < 9; $i++)
-if(!$csv->seek_node($uri[$i]))
-echo "Ungueltige CSV Abfrage, " . $uri[$i] . " ist nicht vorhanden.";
-else
-$point[$i + 1] = count($csv->get_result());
+if($csv->seek_node('http://www.csv.de/csv#COLUMN'))
+	foreach($csv->get_result() as $cell)
+		if(false !== $pos = array_search($cell->get_attribute('NAME'), $names, true))
+			$input[$pos][] = $cell;
 
-$res = &$csv->get_result();
-$iter = 0;
-for($i = 0;$i < 9; $i++)
-{
-  $iter = 0;
-  $input[$i] = array(); 
-  for($j = $point[$i];$j < $point[$i + 1]; $j++)
-  {
-	$input[$i][$iter++] = &$res[$j];
-	if($i == 4 )
+foreach($input as $pos => $column)
+	if(count($column) == 0 || count($column) <> count($input[0]))
 	{
-	$int = intval($res[$j]->getdata(0));
-	  if(!isset($list_of_subnodes[$int]))
-	  {
-	    $list_of_root_nodes[$int] = array();
-	    $list_of_root_nodes[$int][] = $iter - 1;
-	  }
-	  else
-	    $list_of_root_nodes[$int][] = $iter - 1;  
+		echo "Ungueltige CSV Abfrage, " . $names[$pos] . " ist nicht vorhanden.";
+		return;
 	}
-  }
-}
+
+// Spalte 4 (goto) nennt den Vorgaenger: 0 haengt am Stempel, sonst an der id einer Zeile
+foreach($input[4] as $row => $cell)
+	$list_of_root_nodes[intval($cell->getdata(0))][] = $row;
 
 level_tasklist($list_of_root_nodes,$input,$catched,0, $system , $content );
 
@@ -1272,6 +1313,13 @@ level_tasklist($list_of_root_nodes,$input,$catched,0, $system , $content );
 //echo count($input[6]);
 $csv->flash_result();
 echo $csv->save_stream();
+
+// Gespeichert wird nur, wenn etwas angelegt wurde: die Schleife schreibt JEDEN geladenen Baum
+// zurueck, und ein abgewiesener Aufruf soll keine Datei anfassen.
+$created = false;
+foreach($input[8] as $cell)
+	if('true' === trim((string) $cell->getdata(0))) $created = true;
+if(!$created) return;
 
 $j = 0;
 do{
@@ -1352,7 +1400,7 @@ if($rst->rst_num() > 0)
 function level_tasklist(&$levellist,&$table,&$catched,$curpos,  &$system , $content )
 {
 
-  $csv_param = nul;
+  $csv_param = null;
   
   
   $xml = $system->getXMLObj();
@@ -1373,7 +1421,8 @@ function level_tasklist(&$levellist,&$table,&$catched,$curpos,  &$system , $cont
     //if(!is_object($table[1][$levellist[$curpos][$i]]) )echo "ist kein objekt!\n";
     //if(!isset($table[1][$levellist[$curpos][$i]]) )echo "ist nicht gesetzt!\n";
     	//echo "$curpos -> id= '$id' auf index(" . $levellist[$curpos][$i] . ") \n";
-    	if($pos = find_and_load_uri(
+    	// der erste geladene Baum hat den Index 0
+    	if(false !== $pos = find_and_load_uri(
     		$system , 
     		$table[2][$levellist[$curpos][$i]]->getdata(0) ))
     	{
@@ -1385,8 +1434,10 @@ function level_tasklist(&$levellist,&$table,&$catched,$curpos,  &$system , $cont
 	  *
 	  *
 	  */
-	  $csv_param = new xml_ns();
-	  $csv_param->load_Stream($table[5][$levellist[$curpos][$i]]->getdata(0) ,0,"CSV;line_end='~'");
+	  $csv_param = new xml_semantic();
+	  // die innere Liste trennt ihre Zeilen mit ~; die Option line_end erreicht den CSV_handle nicht mehr
+	  $rows = str_replace('~', "\n", (string) $table[5][$levellist[$curpos][$i]]->getdata(0));
+	  $csv_param->load_Stream($rows ,0,"CSV");
 	  $csv_param->set_first_node();
 	  
 	  $attrib = array();
@@ -1396,13 +1447,13 @@ function level_tasklist(&$levellist,&$table,&$catched,$curpos,  &$system , $cont
 	  {
 	  $csv_param->child_node($k);
 	  
-	  $val = array();
+	  $val = array('','','');
 	  
 	  	for($l = 0;$l < $csv_param->index_child();$l++)
 	  	{
 	  	$csv_param->child_node($l);
 	  	
-	  	switch ($csv_param->cur_node()) 
+	  	switch ($csv_param->show_cur_attrib('NAME')) 
 	  	{
 		case 'uri':
 	          $val[0] = $csv_param->show_cur_data(0);
@@ -1495,7 +1546,8 @@ $rst = $db->get_rst($query);
 
 $rst->first_ds();
 
-if($rst->rst_num() > 0)
+// der einzige Aufrufer legt danach Knoten an: hier wird das AENDERN gefragt
+if($rst->rst_num() > 0 && qp_namespace_allowed($system, $rst->value('tbl_surface_doc_overview.id'), true))
 
 	
 	if(is_file( $rst->value('tbl_surface_doc_overview.txt_doc_URL')))
