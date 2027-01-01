@@ -1678,23 +1678,18 @@ return $res;
         }
 
    }
+/* Was hier ankommt, IST UTF-8, und im Baum steht nur UTF-8 (2027-01-01).
+*  expat liest den Kopf des Dokuments selbst und liefert immer UTF-8; Plugins, Formulare
+*  und die Datenbank tun es auch. Bis dahin wurde bei einem ISO-Kopf ein zweites Mal
+*  umgewandelt - aus "ue" wurden zwei Zeichen, und jedes Speichern legte eine Stufe drauf.
+*  Wer ROHE Bytes liest, kennt als Einziger ihren Zeichensatz und wandelt selbst um
+*  (CSV_handle, RAW_handle). Pruefstand: test/Integration/encoding_matrix.php */
 function &convert_from_XML(string $text, string $sourceEncoding = 'UTF-8'): string
     {
-    	
-    	array_key_exists('encoding', $this->MIME[$this->idx]);
+        return $text;
+    }
 
-        $text = $text === null ? '' : $text;
-        $enc = strtoupper((array_key_exists('encoding', $this->MIME[$this->idx]))?$this->MIME[$this->idx]['encoding']:$sourceEncoding);
 
-        if ($enc === 'UTF-8') {
-            return $text;
-        }
-
-        // Nur gezielt konvertieren, keine automatische Erkennung
-        return @mb_convert_encoding($text, 'UTF-8', $enc) ?: $text;
-        }
-        
-        
 public function convert_to_XML(string $text, string $targetEncoding, bool $identity = false): string
     {
         $enc = strtoupper($targetEncoding);

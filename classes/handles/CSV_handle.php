@@ -151,8 +151,13 @@ class CSV_handle extends Interface_handle
 
 	}
 	
+	/* CSV hat keinen Kopf; angenommen wird Latin-1 (siehe MIME oben). Umgewandelt wird
+	*  hier an der Quelle - der Baum bekommt nur UTF-8. */
+	private function to_utf8($bytes){return mb_convert_encoding((string) $bytes, 'UTF-8', 'ISO-8859-1');}
+
 	function parse_Head($line)
 	{
+		$line = $this->to_utf8($line);
 		$delimiter = '';
 		if(!(false === strpos($line, ',')))$delimiter = ',';
 		if(!(false === strpos($line, ';')))$delimiter = ';';
@@ -183,7 +188,9 @@ class CSV_handle extends Interface_handle
 	}
 	
 	function parse_body($line,$delimiter,$i)
-	{//echo $line . ' ' . $this->base_object->idx . "\n";
+	{
+				$line = $this->to_utf8($line);
+//echo $line . ' ' . $this->base_object->idx . "\n";
 				if(trim($line)<>'')
 				{
 				$this->base_object->tag_open($this, 'ROW',array('NUM'=>$i) );

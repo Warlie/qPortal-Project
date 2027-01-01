@@ -54,7 +54,8 @@ class RAW_handle extends Interface_handle
 
 
 			$this->base_object->tag_open($this, 'RAW',array('xmlns'=>'http://www.raw.de/raw') );
-			$this->base_object->cdata($this, $source);
+			/* rohe Bytes, angenommen als Latin-1; der Baum bekommt nur UTF-8 */
+			$this->base_object->cdata($this, is_string($source) ? mb_convert_encoding($source, 'UTF-8', 'ISO-8859-1') : $source);
 			$this->base_object->tag_close($this, 'RAW');
 
 
