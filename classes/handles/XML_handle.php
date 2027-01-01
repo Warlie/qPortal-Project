@@ -390,7 +390,9 @@ if($printall) $res .=  '</root>';
 
 	//convert_to_XML(
 
-			return $this->base_object->convert_to_XML($res, $encoding, true);
+			/* Ein Kopf ohne encoding heisst nach der XML-Norm UTF-8, und so steht es im Baum.
+			*  Bis 2027-01-01 ging hier '' weiter, und das Umwandeln warf einen ValueError. */
+			return $this->base_object->convert_to_XML($res, '' === (string) $encoding ? 'UTF-8' : $encoding, true);
 		
 	}
 	
