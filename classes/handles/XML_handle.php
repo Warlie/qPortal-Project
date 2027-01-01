@@ -280,6 +280,8 @@ $stop = $this->base_object->cur_idx() + 1;
 for($ic = $start;$ic < $stop ; $ic++)
 {
 $end = false;
+	$this->root_end = null;
+	$this->undeclared = [];
 	$this->base_object->change_idx($ic);
 
 	                        $deep[$this->base_object->idx]=0;
@@ -307,7 +309,7 @@ $myhelp = 0;
    	   
    	//   set_read_event
 //echo $this->base_object->cur_node() . "\n";
-    $res .=  '<' .  $this->base_object->cur_node() . $this->base_object->all_attrib_axo($format) . $this->positionstamp($modus) . '>';
+    $res .=  $this->start_tag($format, $modus, strlen($res)) . '>';
     $res .=  $this->slot_out(0, $quotes, $komm);
     $reset = true;
 
@@ -356,7 +358,7 @@ $myhelp = 0;
         }else{
 
                                                                         if(-1 == $this->base_object->show_pointer()){
-                                                                        $res .=  '<' .  $this->base_object->cur_node() . $this->base_object->all_attrib_axo($format) . $this->positionstamp($modus) ;}
+                                                                        $res .=  $this->start_tag($format, $modus, strlen($res));}
                                                                                 /* Ein Blatt, das nur einen Kommentar traegt, braucht >…</x> statt /> */
                                                                                 if( '' <>( $this->base_object->show_cur_data($this->base_object->show_pointer()+1))
                                                                                  || ($komm && is_object($this->base_object->show_xmlelement())
@@ -375,6 +377,7 @@ $myhelp = 0;
                                         }
 
                                 }
+                                $res = $this->declare_missing($res);
                                 $res .= "\n";
       if($komm)
       	foreach($this->base_object->COMMENTS[$this->base_object->idx]['nach'] ?? [] as $kom)
@@ -391,6 +394,65 @@ if($printall) $res .=  '</root>';
 		
 	}
 	
+/* Praefixe, die im Dokument benutzt, aber nirgends erklaert sind (2027-01-01).
+*  Wer zur Laufzeit Knoten einhaengt (RstTurtle: person:NaturalPerson), traegt seine
+*  xmlns an einem eigenen rdf:RDF, und das faellt beim Einfuegen weg - die Ausgabe war
+*  dann kein wohlgeformtes XML. Der Durchlauf merkt sich, was fehlt, und traegt es am
+*  ENDE am ersten Knoten nach. Die Adresse nennt der Knoten selbst, nicht
+*  prefixes[]: dort gewinnt das zuletzt geladene Dokument. Ist alles erklaert, bleibt
+*  die Ausgabe byte-gleich. */
+private $root_end = null;       // Stelle hinter dem Starttag des ersten Knotens, ohne '>'
+private $undeclared = [];       // Praefix => Namensraum
+
+private function start_tag($format, $modus, $at)
+{
+	$b   = $this->base_object;
+	$tag = '<' . $b->cur_node() . $b->all_attrib_axo($format) . $this->positionstamp($modus);
+
+	if(is_null($this->root_end)) $this->root_end = $at + strlen($tag);
+	if(is_object($node = $b->show_xmlelement())) $this->note_prefixes($node);
+
+	return $tag;
+}
+
+private function note_prefixes($node)
+{
+	$used = [[$node->name, $node]];
+	foreach($node->attrib ?? [] as $key => $attribute)
+		$used[] = [(string) $key, $attribute];
+
+	foreach($used as [$name, $owner])
+	{
+		if(false === ($pos = strpos((string) $name, ':'))) continue;
+		$prefix = substr($name, 0, $pos);
+		if(in_array(strtolower($prefix), ['xml', 'xmlns'], true)) continue;
+
+		for($up = $node; is_object($up); $up = $up->getRefprev())
+			if(isset($up->attrib['xmlns:' . $prefix])) continue 2;
+
+		$ns = is_object($owner) ? (string) $owner->namespace : '';
+		if('' === $ns || 'default' === $ns) continue;   // niemand weiss, was gemeint ist
+
+		if(($this->undeclared[$prefix] ?? $ns) !== $ns)
+		{
+			global $logger_class;
+			$logger_class->setAssert('XML-Ausgabe: Praefix "' . $prefix . '" steht fuer "'
+				. $this->undeclared[$prefix] . '" und fuer "' . $ns . '", erklaert wird nur der erste', 0);
+			continue;
+		}
+		$this->undeclared[$prefix] = $ns;
+	}
+}
+
+private function declare_missing($res)
+{
+	$xmlns = '';
+	foreach($this->undeclared as $prefix => $ns)
+		$xmlns .= ' xmlns:' . $prefix . '="' . htmlspecialchars($ns, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '"';
+
+	return ('' === $xmlns) ? $res : substr_replace($res, $xmlns, $this->root_end, 0);
+}
+
 /* Ein Textbehaelter des aktuellen Knotens. Ohne Kommentare genau wie bisher. Mit
 *  Kommentaren wird der Text an deren Stellen GETEILT und jedes Stueck einzeln durch
 *  setcdata_tag geschickt - ein Kommentar in die fertige Zeichenkette geschoben stuende
