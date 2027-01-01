@@ -207,6 +207,11 @@ function __construct($Server = "", $User = "", $pwt = "", $db_name = false, $cod
 	function set_db_encode($codeset)
 		{
 
+			/* "UTF-8" ist der Name aus der XML-Welt, MySQL kennt ihn nicht und wirft.
+			*  174 Dokumentstellen schreiben ihn so (2027-01-01). Andere Namen bleiben,
+			*  wie sie sind: ISO-8859-1 wuerde Latin-Bytes in den UTF-8-Baum holen. */
+			if('UTF-8' === strtoupper(trim((string) $codeset))) $codeset = 'utf8mb4';
+
 			$this->db->set_charset ( $codeset );
 			
 		}
