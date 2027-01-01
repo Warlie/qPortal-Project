@@ -335,6 +335,9 @@ if(file_exists(CONFIG))
 					if($_REQUEST['modus'] == 'ONTOLOGY')
 					service_call_ontology( $content ,htmlspecialchars($_REQUEST['URI']) );
 
+					if($_REQUEST['modus'] == 'ONTOLOGY_LIST')
+					service_call_ontology_list( $content );
+
 					if($_REQUEST['modus'] == 'COMMAND_LIST')
 					service_create_node_ontology( $content 
 					,htmlspecialchars($_REQUEST['content']));

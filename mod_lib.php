@@ -859,6 +859,52 @@ function qp_namespace_allowed(&$system, $doc_id, $write = false)
 }
 
 /**
+* service_call_ontology_list
+* ----------------------------------------------------
+* Das Verzeichnis der Namensraeume als JSON: [{"uri":..,"label":..,"comment":..}, ...]
+* Gegenstueck zu modus=ONTOLOGY (2027-01-01): genannt wird genau das, was der Aufrufer
+* dort auch bekaeme - was er nicht lesen darf und was keine Datei hat, fehlt ohne Hinweis.
+* Der Dateiort bleibt drin.
+*
+* @param system : ContentGenerator
+*/
+function service_call_ontology_list( &$system )
+{
+	global $logger_class;
+
+	$db = $system->getSQLObj();
+	$rst = $db->get_rst('SELECT * FROM tbl_surface_doc_overview ORDER BY txt_doc_URI;');
+
+	header('Content-Type: application/json; charset=UTF-8');
+
+	// eine gescheiterte Abfrage darf nicht wie ein leeres Verzeichnis aussehen
+	if($db->errno() <> 0)
+	{
+		$logger_class->setAssert('ONTOLOGY_LIST: Verzeichnis nicht lesbar', 0);
+		http_response_code(500);
+		print('[]');
+		return false;
+	}
+
+	$list = array();
+
+	if($rst->first_ds())
+		for(; !$rst->EOF(); $rst->next_ds())
+		{
+			if(!is_file((string) $rst->value('tbl_surface_doc_overview.txt_doc_URL'))) continue;
+			if(!qp_namespace_allowed($system, $rst->value('tbl_surface_doc_overview.id'))) continue;
+
+			$list[] = array(
+				'uri' => (string) $rst->value('tbl_surface_doc_overview.txt_doc_URI'),
+				'label' => trim((string) $rst->value('tbl_surface_doc_overview.txt_doc_label')),
+				'comment' => trim((string) $rst->value('tbl_surface_doc_overview.txt_doc_comment')));
+		}
+
+	print(json_encode($list, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+	return true;
+}
+
+/**
 * service_call_ontology
 * ----------------------------------------------------
 * @param engine : Object to generate
